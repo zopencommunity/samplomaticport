@@ -1,0 +1,30 @@
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools", "setuptools_scm"]
++requires = ["setuptools"]
+ build-backend = "setuptools.build_meta"
+ 
+ [tool.setuptools]
+@@ -10,7 +10,7 @@
+ 
+ [project]
+ name = "samplomatic"
+-dynamic = ["version"]
++version = "0.21.0"
+ description = "Serving all of your circuit sampling needs since 2025."
+ readme = "README.md"
+ requires-python = ">=3.10"
+@@ -34,11 +34,6 @@
+     "orjson>=3.9.0"
+ ]
+ 
+-[tool.setuptools_scm]
+-version_file = "samplomatic/_version.py"
+-version_scheme = "guess-next-dev"
+-local_scheme = "dirty-tag"
+-
+ [project.urls]
+ Homepage = "https://github.com/Qiskit/samplomatic"
+ BugTracker = "https://github.com/Qiskit/samplomatic/issues"

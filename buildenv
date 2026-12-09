@@ -1,0 +1,113 @@
+# bump: samplomatic-version /SAMPLOMATIC_VERSION="(.*)"/ https://github.com/Qiskit/samplomatic.git|*
+SAMPLOMATIC_VERSION="0.21.0"
+
+###
+### Build control file for the samplomatic port
+###
+### PURE PYTHON PORT: samplomatic itself contains no compiled code. Its
+### heavy dependencies are all available on z/OS: qiskit and rustworkx
+### (cross-compiled pyo3 extensions, zopencommunity/qiskitport and
+### zopencommunity/rustworkxport), orjson (zopencommunity/orjsonport),
+### numpy/scipy (zopen wheel index), pybase64 (pure Python).
+###
+
+export ZOPEN_PROJECT_NAME="samplomatic"
+export ZOPEN_BUILD_LINE="STABLE"
+export ZOPEN_STABLE_URL="https://github.com/Qiskit/samplomatic.git"
+export ZOPEN_STABLE_TAG="${SAMPLOMATIC_VERSION}"
+export ZOPEN_STABLE_DEPS="check_python coreutils"
+export ZOPEN_DEV_URL="https://github.com/Qiskit/samplomatic.git"
+export ZOPEN_DEV_DEPS="check_python coreutils"
+export ZOPEN_CATEGORIES="development library"
+export ZOPEN_RUNTIME_DEPS="check_python"
+
+export ZOPEN_COMP=skip
+export ZOPEN_BUILD_SYSTEM="Python"
+export ZOPEN_BOOTSTRAP="skip"
+export ZOPEN_CONFIGURE="skip"
+
+export ZOPEN_PYTHON_VERSIONS="${ZOPEN_PYTHON_VERSIONS:-3.12}"
+export ZOPEN_PYTHON_3_12="${ZOPEN_PYTHON_3_12:-/usr/lpp/IBM/cyp/v3r12/pyz/bin/python3.12}"
+
+# local wheels of the cross-compiled z/OS extensions (qiskit, rustworkx,
+# orjson), used for the check phase; override with ZOMPLOMATIC_WHEELS_DIR
+SAMPLOMATIC_WHEELS_DIR="${SAMPLOMATIC_WHEELS_DIR:-/tmp/zopen_local_wheels}"
+
+zopen_get_version() {
+  echo "${SAMPLOMATIC_VERSION}"
+}
+
+# the static-version patch removes setuptools_scm; provide the version
+# module it would have generated
+zopen_init() {
+  printf '"""Generated version file for the z/OS port."""\n__version__ = version = "%s"\n__version_tuple__ = version_tuple = (0, 21, 0)\n' "${SAMPLOMATIC_VERSION}" > samplomatic/_version.py
+  chtag -tc ISO8859-1 samplomatic/_version.py 2>/dev/null
+  return 0
+}
+
+# the full samplomatic import chain needs qiskit + rustworkx + orjson +
+# numpy; none of them are pip-installable from PyPI on z/OS
+zopen_python_test() {
+  # dependencies for the check phase: numpy/scipy from the zopen wheel
+  # index, the cross-compiled z/OS extensions from the local wheels dir,
+  # pure-Python deps from PyPI
+  pip install --disable-pip-version-check --no-warn-script-location \
+    --extra-index-url https://repo.zopen.community/pypi/wheels/simple/ \
+    --only-binary numpy --only-binary scipy numpy scipy pybase64 dill stevedore typing-extensions || return 1
+  if [ -d "${SAMPLOMATIC_WHEELS_DIR}" ]; then
+    pip install --disable-pip-version-check --no-warn-script-location --no-deps \
+      ${SAMPLOMATIC_WHEELS_DIR}/qiskit-*.whl \
+      ${SAMPLOMATIC_WHEELS_DIR}/rustworkx-*.whl \
+      ${SAMPLOMATIC_WHEELS_DIR}/orjson-*.whl || return 1
+  fi
+  # run from outside the source tree (the local samplomatic/ package
+  # shadows the installed wheel)
+  smt_dir="/tmp/samplomatic_chk_$$"
+  rm -rf "${smt_dir}"; mkdir -p "${smt_dir}"
+  smt_rc=0
+  (cd "${smt_dir}" && python -c "
+import samplomatic
+from samplomatic import Twirl, build
+from qiskit import QuantumCircuit
+qc = QuantumCircuit(2, 2)
+with qc.box([Twirl()]):
+    qc.h(0)
+    qc.cx(0, 1)
+    qc.measure([0, 1], [0, 1])
+template, samplex = build(qc)
+assert template is not None and samplex is not None
+samples = samplex.sample({}, num_randomizations=15)
+assert len(samples['parameter_values']) == 15
+keys = list(samples.keys())
+assert len(keys) > 0, keys
+assert any('flip' in k for k in keys), keys
+flips = [v for k, v in samples.items() if 'flip' in k][0]
+assert len(flips) == 15
+print('SMOKE_TOTAL=1 ok: samplomatic twirl + build + sample (15 randomizations)')
+") || smt_rc=$?
+  rm -rf "${smt_dir}"
+  return ${smt_rc}
+}
+
+zopen_check_results() {
+  dir="$1"
+  pfx="$2"
+  chk="$1/$2_check.log"
+  passed=$(grep -c "SMOKE_TOTAL=1 ok" "${chk}" 2>/dev/null); passed=${passed:-0}
+  runs=$(grep -c "SMOKE_TOTAL=" "${chk}" 2>/dev/null); runs=${runs:-0}
+  interpreters=$(grep -c "Running tests with Python" "${chk}" 2>/dev/null); interpreters=${interpreters:-0}
+  failures=$((runs - passed))
+  [ "${runs}" -lt "${interpreters}" ] && failures=$((failures + interpreters - runs))
+  echo "actualFailures:${failures}"
+  echo "totalTests:${runs}"
+  echo "expectedFailures:0"
+  echo "expectedTotalTests:1"
+}
+
+zopen_append_to_env() {
+  cat <<END
+if [ ! -z "\$ZOPEN_IN_ZOPEN_BUILD" ]; then
+  export ZOPEN_EXTRA_CFLAGS="\${ZOPEN_EXTRA_CFLAGS} -I\${PWD}/include"
+fi
+END
+}
