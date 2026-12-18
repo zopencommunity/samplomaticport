@@ -1,5 +1,5 @@
 # bump: samplomatic-version /SAMPLOMATIC_VERSION="(.*)"/ https://github.com/Qiskit/samplomatic.git|*
-SAMPLOMATIC_VERSION="0.21.0"
+SAMPLOMATIC_VERSION="0.22.0"
 
 ###
 ### Build control file for the samplomatic port
